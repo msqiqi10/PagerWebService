@@ -9,6 +9,25 @@ A modular, multi-tenant **Dynamic Knowledge Graph (KG) & Super-PAG Web Platform*
 
 ---
 
+## Screenshots & Walkthrough
+
+### 1. Admin View — RummaGEO Domain (`GOLDEN-GNN`) & Unified Visual Key
+Under the **`Yue / Admin`** role, all four parallel lab domains (`RummaGEO (GOLDEN-GNN)`, `AMIN Mouse Brain`, `iNKT Single-Cell (v7)`, and `Rat / Drug-Tox`) appear side-by-side above a unified **`Visual Key`** bar (`m-type`, `Shared GO-BP`, directed `r-type`, and `PubMed Co-Study` edge grammar). The left sidebar lets users switch biological super-PAG themes (`A3 · Neural/Glial`, `A9 · T/NK Immune`, `A4 · Leukemia`, `A1 · Breast Cancer`) and adjust `top_k` / `k_node` / `k_term` filters dynamically against SQLite/PostgreSQL instead of loading 486 MB static HTMLs.
+
+![RummaGEO GOLDEN-GNN Dynamic KG Overview](docs/screenshots/01_rummageo_kg_overview.png)
+
+### 2. Multi-Tenant Isolation — Armin (`AMIN Mouse Brain 10x Flex v7`)
+Switching the role selector to **`Armin (AMIN Brain only)`** automatically isolates the navigation bar to **`AMIN Mouse Brain (10x Flex)`** (hiding `RummaGEO`, `iNKT`, and `Rat / Drug-Tox`, with `403 Forbidden` enforced at the FastAPI API level). The canvas preserves **100% AMIN Brain v7 Explorer presentation parity**—collapsible super-PAG boxes (`S01`–`S05`), deterministic coordinates, `17 AD anchors`, 4 OmniPath `r-type` layers, cell-class filters, drug rescue metrics, and one-way reference lookup into PAGER3 / RummaGEO.
+
+![AMIN Mouse Brain v7 Role-Isolated Workspace](docs/screenshots/02_amin_brain_v7_isolated.png)
+
+### 3. Multi-Tenant Isolation — Rob Welner (`iNKT Single-Cell v7`)
+Switching the role selector to **`Rob Welner (iNKT only)`** isolates the workspace strictly to **`iNKT Single-Cell (v7)`** (`403 Forbidden` on `amin_brain`). Preserves **100% iNKT v7 Explorer parity**—`G01`–`G03` super-PAG groups, MAPK / AP-1 / iNKT17 functional network, `Key genes` & `Target terms` quick highlights, 20 tissue×cluster units, and Pair status controls.
+
+![iNKT Single-Cell v7 Role-Isolated Workspace](docs/screenshots/03_inkt_v7_isolated.png)
+
+---
+
 ## Measured Performance (Dynamic API vs. Static HTML)
 
 | View / Operation | Legacy Static HTML | Dynamic API Payload | DB Latency | Reduction |
