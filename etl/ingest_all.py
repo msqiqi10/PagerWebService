@@ -27,6 +27,7 @@ PAIR_DIR_085 = DL_ROOT / "project/outputs/2026-11-21/kg_pagid_layer/pair_kg/TOP5
 UPDOWN_DIR = DL_ROOT / "project/outputs/2026-11-21/kg_pagid_layer/updown_kg"
 GNN_ASSIGN_085 = DL_ROOT / "project/goal_20260723_leiden_clustering/paper_artifacts_pubmedbert_gnn_structlite_vs_goldenfusion/04_comparison/uniform_resolution/assignments/pubmedbert_gnn_085_leiden_assignments.csv"
 BETA_ASSIGN_085 = DL_ROOT / "project/goal_20260723_leiden_clustering/paper_artifacts_pubmedbert_gnn_structlite_vs_goldenfusion/04_comparison/uniform_resolution/assignments/pubmedbert_structlite_085_leiden_assignments.csv"
+TABLE_S3_V3 = DL_ROOT / "archive/2026-10-16_yue_figure_tables/table_cluster_summary/deepseek_name_summary/Supplemental_Table_S3_cluster_function_summary_v3_deepseek.csv"
 
 BRAIN_JSON = BIO3_ROOT / "armin_brain/2026-11-27_explorer_v7/cache/data_v3.json"
 INKT_JSON = BIO3_ROOT / "iNKT_by_date/2026-11-30/explorer_v7/cache/data_v6.json"
@@ -150,6 +151,20 @@ def ingest_reference(conn: sqlite3.Connection) -> None:
             )
         return n_tot, n_go
 
+    # Load real biological cluster names & summaries from Supplemental Table S3 v3
+    s3_meta = {}
+    if TABLE_S3_V3.exists():
+        with open(TABLE_S3_V3, "r", encoding="utf-8-sig") as sf:
+            for sr in csv.DictReader(sf):
+                if sr.get("Similarity threshold") == "0.85":
+                    key = (sr.get("Method", ""), str(sr.get("Original cluster id", "")))
+                    s3_meta[key] = {
+                        "code": sr.get("Cluster", ""),
+                        "name": sr.get("Cluster name", ""),
+                        "summary": sr.get("Summary", ""),
+                        "top_go": sr.get("Top enriched GO BP terms", ""),
+                    }
+
     with open(PAIR_DIR_085 / "top5_overlap_kg_summary.csv", "r", encoding="utf-8") as f:
         for r in csv.DictReader(f):
             gid = r["html_file"].replace(".html", "")
@@ -164,21 +179,27 @@ def ingest_reference(conn: sqlite3.Connection) -> None:
             ]
             conn.executemany("INSERT OR REPLACE INTO ref_superpag_member VALUES (?,?,?)", members)
             n_tot, n_go = load_edges_csv(gid, PAIR_DIR_085 / r["edge_csv"])
+            cinfo = s3_meta.get(("GOLDEN-GNN", str(lc)), {})
+            theme = cinfo.get("name") or f"GNN L{lc} vs GNN-β L{rc}"
+            code = cinfo.get("code") or f"A{lc}"
             summary = {
                 "pair_rank": int(r["pair_rank"]),
                 "left_cluster": lc, "right_cluster": rc,
+                "cluster_code": code,
+                "theme_name": theme,
+                "bio_summary": cinfo.get("summary", ""),
                 "shared_pags": int(r["shared_genesets"]),
                 "jaccard": round(float(r["jaccard"]), 4),
                 "overlap_over_smaller": round(float(r["overlap_over_smaller"]), 4),
             }
             conn.execute(
                 "INSERT OR REPLACE INTO ref_superpag VALUES (?,?,?,?,?,?,?,?,?)",
-                (gid, "pair", "085", f"0.85 · GNN L{lc} vs GNN-β L{rc}", len(members), n_tot, n_go, orig_mb, json.dumps(summary)),
+                (gid, "pair", "085", f"{code} · {theme} (Pair vs β-L{rc})", len(members), n_tot, n_go, orig_mb, json.dumps(summary)),
             )
-            print(f"  [Pair] {gid}: {len(members)} nodes, {n_tot:,} edges (orig {orig_mb} MB)")
+            print(f"  [Pair] {gid} ({code}: {theme}): {len(members)} nodes, {n_tot:,} edges")
 
-    # 4. Two representative Up/Down KGs (L1 & L2)
-    for cl in (1, 2):
+    # 4. Domain-representative Up/Down KGs: A1 (Breast Cancer), A3 (Neural/Glial -> Brain), A4 (Leukemia -> iNKT), A9 (T/NK Immune -> iNKT)
+    for cl in (1, 3, 4, 9):
         gid = f"pubmedbert_gnn_085_L{cl}"
         ep = UPDOWN_DIR / f"{gid}_edges.csv"
         hp = UPDOWN_DIR / f"{gid}.html"
@@ -189,11 +210,14 @@ def ingest_reference(conn: sqlite3.Connection) -> None:
         members = [(gid, p, dir_map.get(p, ("", "higher_in_A"))[1] or "higher_in_A") for p in gset]
         conn.executemany("INSERT OR REPLACE INTO ref_superpag_member VALUES (?,?,?)", members)
         n_tot, n_go = load_edges_csv(gid, ep)
+        cinfo = s3_meta.get(("GOLDEN-GNN", str(cl)), {})
+        theme = cinfo.get("name") or f"GOLDEN-GNN Cluster L{cl}"
+        code = cinfo.get("code") or f"A{cl}"
         conn.execute(
             "INSERT OR REPLACE INTO ref_superpag VALUES (?,?,?,?,?,?,?,?,?)",
-            (gid, "updown", "085", f"0.85 · GOLDEN-GNN Cluster L{cl} (Up/Down)", len(members), n_tot, n_go, orig_mb, json.dumps({"cluster": cl})),
+            (gid, "updown", "085", f"{code} · {theme}", len(members), n_tot, n_go, orig_mb, json.dumps({"cluster": cl, "cluster_code": code, "theme_name": theme, "bio_summary": cinfo.get("summary", "")})),
         )
-        print(f"  [UpDown] {gid}: {len(members)} nodes, {n_tot:,} edges (orig {orig_mb} MB)")
+        print(f"  [UpDown] {gid} ({code}: {theme}): {len(members)} nodes, {n_tot:,} edges")
 
 
 def ingest_brain_workspace(conn: sqlite3.Connection) -> None:
@@ -345,6 +369,17 @@ def main():
     ingest_reference(conn)
     ingest_brain_workspace(conn)
     ingest_inkt_workspace(conn)
+    # 4th Peer Domain: Rat / Drug-Tox (Yue's domain, ready for ingest)
+    conn.execute(
+        "INSERT OR REPLACE INTO ws_project VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            "rat_drugtox", "Rat / Drug-Tox (Yue)", "Liver & Kidney Drug Toxicity Domain · Ready for scRNA-seq / GNN ingest",
+            "Rattus norvegicus", "Yue Lab", json.dumps(["yue_admin"]),
+            0, 0, 0, 0, 0.0,
+            json.dumps({"status": "ready_for_ingest", "units": [], "groupings": {}, "net_layers": ["full"], "default_grouping": ""}),
+        ),
+    )
+    print("[WS] rat_drugtox: registered as peer Domain (Yue)")
     conn.commit()
     conn.close()
     mb = DB_PATH.stat().st_size / (1024 * 1024)

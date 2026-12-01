@@ -362,7 +362,7 @@ export const App: React.FC = () => {
             className={`nav-tab ${activeView === 'reference' ? 'active' : ''}`}
             onClick={() => { setActiveView('reference'); setInspectorMode('empty'); }}
           >
-            <Layers size={13} /> Public Reference (PAGER3 + GOLDEN-GNN)
+            <Layers size={13} /> RummaGEO (GOLDEN-GNN)
           </button>
           {workspaces.map((ws) => (
             <button
@@ -451,13 +451,32 @@ export const App: React.FC = () => {
 
       {activeView !== 'reference' ? (
         <div className="workspace-body">
-          <iframe
-            ref={v7FrameRef}
-            key={`${activeView}-${role}`}
-            src={`/api/workspaces/${encodeURIComponent(activeView)}/v7-app?role=${encodeURIComponent(role)}`}
-            style={{ flex: 1, width: '100%', height: '100%', border: 'none', background: '#ffffff' }}
-            title={`Workspace ${activeView} v7`}
-          />
+          {(activeWsMeta?.config as any)?.status === 'ready_for_ingest' ? (
+            <div style={{ padding: 32, maxWidth: 720, margin: '0 auto' }}>
+              <div className="card" style={{ padding: 20 }}>
+                <h4>Peer Domain · Ready for Ingest</h4>
+                <h2 style={{ margin: '4px 0 8px' }}>{activeWsMeta?.name}</h2>
+                <p style={{ color: '#475569', fontSize: 13 }}>{activeWsMeta?.subtitle}</p>
+                <div className="pill-row">
+                  <span className="pill priv">Species: {activeWsMeta?.species}</span>
+                  <span className="pill">Owner: {activeWsMeta?.owner_label}</span>
+                  <span className="pill">Schema: ws_term / ws_edge / ws_gene_term</span>
+                </div>
+                <p style={{ fontSize: 12.5, color: '#334155', marginTop: 12 }}>
+                  This domain sits in parallel with <b>RummaGEO (GOLDEN-GNN)</b>, <b>AMIN Brain</b>, and <b>iNKT</b> on top of the shared <b>PAGER3</b> backbone.
+                  Once the Rat / Drug-Tox ORA + super-PAG JSON or GNN edge CSV is ready, run <code>etl/ingest_all.py</code> to mount its full v7 Explorer + GNN KG automatically under Yue&apos;s access policy.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <iframe
+              ref={v7FrameRef}
+              key={`${activeView}-${role}`}
+              src={`/api/workspaces/${encodeURIComponent(activeView)}/v7-app?role=${encodeURIComponent(role)}`}
+              style={{ flex: 1, width: '100%', height: '100%', border: 'none', background: '#ffffff' }}
+              title={`Workspace ${activeView} v7`}
+            />
+          )}
           {crossResult && (
             <aside className="right-panel">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -502,15 +521,21 @@ export const App: React.FC = () => {
           {activeView === 'reference' ? (
             <>
               <div className="card">
-                <h4>Public Reference KG (GOLDEN-GNN)</h4>
-                <label className="field-lbl">Super-PAG Graph (Pair & Up/Down)</label>
+                <h4>RummaGEO Domain · GOLDEN-GNN</h4>
+                <label className="field-lbl">Biological Super-PAG / Pair KG</label>
                 <select className="ctrl-select" value={selectedRefId} onChange={(e) => setSelectedRefId(e.target.value)}>
                   {refGraphs.map((g) => (
                     <option key={g.graph_id} value={g.graph_id}>
-                      [{g.kind.toUpperCase()}] {g.graph_id} ({g.n_nodes}n / {g.n_edges_total.toLocaleString()}e · was {g.orig_html_mb} MB)
+                      [{g.kind.toUpperCase()}] {g.title} ({g.n_nodes}n · was {g.orig_html_mb} MB)
                     </option>
                   ))}
                 </select>
+                <div className="btn-row" style={{ marginTop: 6 }}>
+                  <button className="btn" onClick={() => setSelectedRefId('085_GNN_L3_BETA_L2')}>Neural/Glial (A3)</button>
+                  <button className="btn" onClick={() => setSelectedRefId('pubmedbert_gnn_085_L9')}>T/NK Immune (A9)</button>
+                  <button className="btn" onClick={() => setSelectedRefId('pubmedbert_gnn_085_L4')}>Leukemia (A4)</button>
+                  <button className="btn" onClick={() => setSelectedRefId('085_GNN_L1_BETA_L4')}>Breast Cancer (A1)</button>
+                </div>
                 <div className="stat-grid">
                   <div className="stat-box">Total DB Edges<b>{(activeGraphStats.totalEdges || 0).toLocaleString()}</b></div>
                   <div className="stat-box">Rendered Now<b>{activeGraphStats.renderedEdges || 0}</b></div>
