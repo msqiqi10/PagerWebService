@@ -30,7 +30,7 @@ def get_layout(layout_key: str):
 
 @router.put("/{layout_key}")
 def save_layout(layout_key: str, req: LayoutSaveRequest, role: str = Depends(get_current_role)):
-    now = datetime.datetime.utcnow().isoformat() + "Z"
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     conn = get_db()
     conn.execute(
         "INSERT OR REPLACE INTO app_saved_layout (layout_key, owner_role, positions_json, filter_json, updated_at) VALUES (?,?,?,?,?)",

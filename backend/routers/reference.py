@@ -227,7 +227,16 @@ def get_edge_gene_evidence(
 
 @router.get("/graphs/{graph_id}/export.graphml")
 def export_reference_graphml(graph_id: str, topk: int = Query(default=100, ge=0, le=1000)):
-    sub = get_reference_subgraph(graph_id, topk=topk)
+    sub = get_reference_subgraph(
+        graph_id,
+        mode="top_k",
+        topk=topk,
+        threshold=2.0,
+        k_node=5,
+        k_term=10,
+        channels="gene_overlap,pubmed_costudy,shared_go_bp",
+        region="all",
+    )
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">',

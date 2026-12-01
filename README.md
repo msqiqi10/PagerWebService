@@ -1,5 +1,8 @@
 # PAGER-KG Web Service (`PagerWebService`)
 
+[![CI](https://github.com/msqiqi10/PagerWebService/actions/workflows/ci.yml/badge.svg)](https://github.com/msqiqi10/PagerWebService/actions/workflows/ci.yml)
+[![CD](https://github.com/msqiqi10/PagerWebService/actions/workflows/cd.yml/badge.svg)](https://github.com/msqiqi10/PagerWebService/actions/workflows/cd.yml)
+
 A modular, multi-tenant **Dynamic Knowledge Graph (KG) & Super-PAG Web Platform** built for the **AI.pharm Lab (Auburn University)** to unify:
 - **PAGER3** (`https://discovery.informatics.uab.edu/PAGER/`) — shared pathway/annotated-list/gene-signature (PAG) knowledge backbone
 - **GOLDEN-GNN (RummaGEO Domain)** — human RummaGEO PAGs (4,298 PAGs, 4.84M PAG–gene links, Leiden super-PAGs & GNN vs GNN-β overlap KGs)
@@ -202,6 +205,19 @@ PagerWebService/
 │   └── vite.config.ts
 └── docs/
     └── PAGER_KG_AWS_Architecture_and_1Yr_Quote.pdf  # AWS deployment architecture & 1-yr estimate
+```
+
+---
+
+## CI/CD & Docker Deployment
+
+- **GitHub Actions CI (`.github/workflows/ci.yml`)**: Runs on every push and PR to `main` — Ruff lint, SQLite schema validation, `pytest` API & multi-tenant `403` isolation suite (`tests/test_api.py`), TypeScript `tsc --noEmit`, Vite production build, and multi-stage `Dockerfile` build check.
+- **GitHub Actions CD (`.github/workflows/cd.yml`)**: Builds and publishes the multi-stage container image to **GitHub Container Registry (`ghcr.io/msqiqi10/pagerwebservice`)** on any `v*` release tag or manual dispatch.
+- **Run with Docker Compose** (serves both FastAPI + compiled React SPA on port `8000` with `/api/health` healthcheck):
+```bash
+docker compose up --build -d
+# Optional PostgreSQL 16 profile (auto-loads db/schema_postgres.sql):
+docker compose --profile postgres up -d
 ```
 
 ---
