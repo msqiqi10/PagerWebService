@@ -370,12 +370,14 @@ export const App: React.FC = () => {
         </select>
 
         <nav className="nav-tabs">
-          <button
-            className={`nav-tab ${activeView === 'reference' ? 'active' : ''}`}
-            onClick={() => { setActiveView('reference'); setInspectorMode('empty'); }}
-          >
-            <Layers size={13} /> RummaGEO (GOLDEN-GNN)
-          </button>
+          {(role === 'yue_admin' || role === 'public_guest') && (
+            <button
+              className={`nav-tab ${activeView === 'reference' ? 'active' : ''}`}
+              onClick={() => { setActiveView('reference'); setInspectorMode('empty'); }}
+            >
+              <Layers size={13} /> RummaGEO (GOLDEN-GNN)
+            </button>
+          )}
           {workspaces.map((ws) => (
             <button
               key={ws.workspace_id}
