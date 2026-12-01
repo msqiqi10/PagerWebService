@@ -1,0 +1,151 @@
+"""Role-gated v7 Explorer renderer for Private Workspaces (100% presentation & feature parity).
+
+Serves the exact AMIN Brain v7 and iNKT v7 templates with:
+1. Strict FastAPI role enforcement (403 across private workspaces)
+2. Async gzipped data loading from /api/workspaces/{ws_id}/v7-data
+3. Non-invasive One-Way Reference Lookup bar in #side (Private Workspace -> Public Reference only)
+"""
+import re
+from pathlib import Path
+
+Z_ROOT = Path("/Users/zeruzhang/Documents/zhou2_latest_20260929")
+BRAIN_V7_TPL = Z_ROOT / "bio3/armin_brain/2026-11-27_explorer_v7/code/template_v7.html"
+BRAIN_V7_DATA = Z_ROOT / "bio3/armin_brain/2026-11-27_explorer_v7/cache/data_v3.json"
+INKT_V7_TPL = Z_ROOT / "bio3/iNKT_by_date/2026-11-30/explorer_v7/code/template_v7.html"
+INKT_V5_TPL = Z_ROOT / "bio3/iNKT_by_date/2026-11-04/explorer_v5/code/template_v5.html"
+INKT_V7_DATA = Z_ROOT / "bio3/iNKT_by_date/2026-11-30/explorer_v7/cache/data_v6.json"
+
+DATA_PATHS = {
+    "amin_brain": BRAIN_V7_DATA,
+    "inkt": INKT_V7_DATA,
+}
+
+_HTML_CACHE: dict[str, str] = {}
+
+
+def _wrap_async_v7(html_text: str, workspace_id: str, title_label: str) -> str:
+    m = re.search(r"(<script>)(.*?__DATA__.*?)(</script>)", html_text, re.S)
+    assert m, f"Missing __DATA__ script in {workspace_id}"
+    body = m.group(2)
+    mv = re.search(r"(const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*__DATA__\s*;", body)
+    assert mv, f"Missing var assignment for __DATA__ in {workspace_id}"
+    var_name = mv.group(2)
+    patched_body = body.replace(mv.group(0), f"const {var_name} = __FETCHED_DATA__;", 1)
+
+    wrapped = f"""<script>
+(async function(){{
+  const _params = new URLSearchParams(window.location.search);
+  const _role = _params.get('role') || 'yue_admin';
+  const _t0 = performance.now();
+  const _res = await fetch('/api/workspaces/{workspace_id}/v7-data', {{ headers: {{ 'X-Role': _role }} }});
+  if (!_res.ok) {{
+    document.body.innerHTML = '<div style="padding:32px;font-family:sans-serif;color:#b91c1c;"><h2>Access Denied (' + _res.status + ')</h2><p>Role <b>' + _role + '</b> cannot access workspace <b>{workspace_id}</b>.</p></div>';
+    return;
+  }}
+  const __FETCHED_DATA__ = await _res.json();
+  const _ms = Math.round(performance.now() - _t0);
+  if (window.parent !== window) {{
+    window.parent.postMessage({{ type: 'telemetry', text: {title_label!r} + ' (100% v7) loaded in ' + _ms + 'ms' }}, '*');
+  }}
+{patched_body}
+
+  // Listen for role-scoped search jumps from React shell -> native v7 hlApply
+  const _gnUpper = new Map();
+  if (Array.isArray(__FETCHED_DATA__.GN)) {{
+    __FETCHED_DATA__.GN.forEach((g, idx) => _gnUpper.set(String(g).toUpperCase(), idx));
+  }}
+  window.addEventListener('message', (ev) => {{
+    const msg = ev.data;
+    if (!msg) return;
+    if (msg.type === 'focusTerm' && typeof msg.termIdx === 'number') {{
+      if (typeof hlClearAll === 'function') hlClearAll();
+      if (typeof hlApply === 'function') {{
+        hlApply([{{ t: 'term', i: msg.termIdx }}], false);
+        if (typeof hlFit === 'function') try {{ hlFit(); }} catch(_){{}}
+      }}
+    }} else if (msg.type === 'highlightGenes' && Array.isArray(msg.genes)) {{
+      const items = [];
+      for (const s of msg.genes) {{
+        const gi = _gnUpper.get(String(s).toUpperCase());
+        if (gi !== undefined) items.push({{ t: 'gene', g: gi }});
+        if (items.length >= 25) break;
+      }}
+      if (typeof hlClearAll === 'function') hlClearAll();
+      if (items.length && typeof hlApply === 'function') {{
+        hlApply(items, false);
+        if (typeof hlFit === 'function') try {{ hlFit(); }} catch(_){{}}
+      }}
+    }}
+  }});
+
+  // Non-invasive One-Way Reference Lookup bar inside v7 #side panel (Private WS -> Public Reference ONLY)
+  const _side = document.getElementById('side');
+  if (_side) {{
+    let _busy = false;
+    const _inject = () => {{
+      if (_busy || _side.querySelector('#ref-lookup-bar')) return;
+      const chips = [..._side.querySelectorAll('.chip')].map(el => el.textContent.trim()).filter(s => /^[A-Za-z0-9_-]{{2,20}}$/.test(s));
+      const h = _side.querySelector('h2, h3, b');
+      const lbl = h ? h.textContent.trim().slice(0, 56) : {title_label!r};
+      const uniq = [...new Set(chips)].slice(0, 80);
+      if (!uniq.length) return;
+      _busy = true;
+      const bar = document.createElement('div');
+      bar.id = 'ref-lookup-bar';
+      bar.style.cssText = 'background:#f0f9fa;border:1px solid #99d5dc;border-radius:6px;padding:6px 8px;margin:0 0 8px 0;font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
+      bar.innerHTML = '<span style="color:#137d8a;font-weight:700;">Public Reference (' + uniq.length + 'g):</span>'
+        + '<button id="btn-ref-lookup" style="background:#137d8a;color:#fff;border:none;border-radius:4px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;">Lookup in GOLDEN-GNN + PAGER3 ↗</button>'
+        + '<a href="https://discovery.informatics.uab.edu/PAGER/index.php/search/basic/' + encodeURIComponent(lbl) + '" target="_blank" style="background:#f5f3ff;color:#6d28d9;border:1px solid #c4b5fd;border-radius:4px;padding:2px 7px;font-size:11px;font-weight:600;text-decoration:none;">PAGER3 ↗</a>';
+      _side.insertBefore(bar, _side.firstChild);
+      bar.querySelector('#btn-ref-lookup').onclick = () => {{
+        window.parent.postMessage({{ type: 'lookupReference', genes: uniq, label: {title_label!r} + ' · ' + lbl }}, '*');
+      }};
+      _busy = false;
+    }};
+    new MutationObserver(_inject).observe(_side, {{ childList: true }});
+  }}
+  if (window.parent !== window) {{
+    window.parent.postMessage({{ type: 'v7Ready', workspace_id: {workspace_id!r} }}, '*');
+  }}
+}})();
+</script>"""
+    return html_text[:m.start()] + wrapped + html_text[m.end():]
+
+
+def get_v7_app_html(workspace_id: str) -> str | None:
+    if workspace_id in _HTML_CACHE:
+        return _HTML_CACHE[workspace_id]
+
+    if workspace_id == "amin_brain":
+        tpl = BRAIN_V7_TPL.read_text(encoding="utf-8")
+        html_out = _wrap_async_v7(tpl, "amin_brain", "AMIN Brain v7")
+        _HTML_CACHE[workspace_id] = html_out
+        return html_out
+
+    if workspace_id == "inkt":
+        brain = BRAIN_V7_TPL.read_text(encoding="utf-8")
+        v5 = INKT_V5_TPL.read_text(encoding="utf-8")
+        css = re.search(r"<style>\n(.*?)</style>", brain, re.S).group(1)
+        key = [l for l in v5.split("\n") if l.startswith('<div id="key">')][0]
+        extra = (
+            '<span class="sep"></span><span class="t">Pair status</span>'
+            + "".join(
+                f'<span class="cat c{j}">{n}</span> '
+                for j, n in enumerate(["both ends changed", "regulator only", "target only", "neither end changed"])
+            )
+            + '<span class="it"><span class="chip nm">gene</span>dashed = not measured</span>'
+        )
+        tail = '</div><button id="keyBtn" type="button">hide key</button></div>'
+        key = key[: -len(tail)] + extra + tail
+        key = key.replace("within-group r-type", "other r-type (not cross-group)")
+        keyjs = """// ---------- key (legend bar) show / hide
+(function(){const k=$('key'),b=$('keyBtn');let off=false;try{off=localStorage.getItem('inktKeyOff')=='1';}catch(e){}
+const ap=()=>{k.classList.toggle('off',off);b.textContent=off?'show key':'hide key';if(window.net)try{net.redraw();}catch(e){}};
+b.onclick=()=>{off=!off;try{localStorage.setItem('inktKeyOff',off?'1':'0');}catch(e){}ap();};ap();})();"""
+        tpl = INKT_V7_TPL.read_text(encoding="utf-8")
+        assembled = tpl.replace("__CSS__", css).replace("__KEYHTML__", key).replace("__KEYJS__", keyjs)
+        html_out = _wrap_async_v7(assembled, "inkt", "iNKT v7")
+        _HTML_CACHE[workspace_id] = html_out
+        return html_out
+
+    return None

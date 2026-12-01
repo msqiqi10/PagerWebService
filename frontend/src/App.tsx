@@ -63,6 +63,8 @@ export const App: React.FC = () => {
   const [inspectorMode, setInspectorMode] = useState<'empty' | 'pag' | 'edge' | 'term' | 'cross'>('empty');
   const [inspectorData, setInspectorData] = useState<any>(null);
   const [crossResult, setCrossResult] = useState<any>(null);
+  const v7FrameRef = useRef<HTMLIFrameElement | null>(null);
+  const pendingV7MsgRef = useRef<any>(null);
 
   // Role-scoped search
   const [searchQ, setSearchQ] = useState<string>('');
@@ -234,9 +236,31 @@ export const App: React.FC = () => {
     if (activeView === 'reference') {
       loadRefGraph();
     } else {
-      loadWorkspaceGraph(activeView);
+      setCrossResult(null);
+      setStatusMsg(`100% v7 Explorer (${activeView})`);
     }
   }, [activeView, selectedRefId, role]);
+
+  // Listen to messages from the role-gated v7 Explorer frame (telemetry + One-Way Reference Lookup!)
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      const m = ev.data;
+      if (!m) return;
+      if (m.type === 'telemetry' && typeof m.text === 'string') {
+        setTelemetry(m.text);
+      } else if (m.type === 'v7Ready') {
+        if (pendingV7MsgRef.current && v7FrameRef.current?.contentWindow) {
+          const msg = pendingV7MsgRef.current;
+          pendingV7MsgRef.current = null;
+          setTimeout(() => v7FrameRef.current?.contentWindow?.postMessage(msg, '*'), 120);
+        }
+      } else if (m.type === 'lookupReference' && Array.isArray(m.genes)) {
+        mapTermToPublicReference(m.genes, m.label || 'Private Workspace');
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [role]);
 
   // Inspectors
   const inspectPag = async (pagId: string) => {
@@ -398,8 +422,13 @@ export const App: React.FC = () => {
                   {obj.hits.slice(0, 4).map((h: any) => (
                     <div key={`${wsId}-${h.term_idx}`} className="sr-row" onClick={() => {
                       setSearchRes(null);
-                      setActiveView(wsId);
-                      setTimeout(() => loadWorkspaceGraph(wsId, h.term_idx), 80);
+                      const msg = h.match_via === 'gene' ? { type: 'highlightGenes', genes: [searchRes.query] } : { type: 'focusTerm', termIdx: h.term_idx };
+                      if (activeView === wsId && v7FrameRef.current?.contentWindow) {
+                        v7FrameRef.current.contentWindow.postMessage(msg, '*');
+                      } else {
+                        pendingV7MsgRef.current = msg;
+                        setActiveView(wsId);
+                      }
                     }}>
                       <span>{h.term_name}</span>
                       <span className="sr-pill">{h.best_unit} · {h.match_via}</span>
@@ -418,8 +447,56 @@ export const App: React.FC = () => {
         <div className="telemetry">{telemetry}</div>
       </header>
 
-      {showKey && <VisualKeyBar />}
+      {showKey && activeView === 'reference' && <VisualKeyBar />}
 
+      {activeView !== 'reference' ? (
+        <div className="workspace-body">
+          <iframe
+            ref={v7FrameRef}
+            key={`${activeView}-${role}`}
+            src={`/api/workspaces/${encodeURIComponent(activeView)}/v7-app?role=${encodeURIComponent(role)}`}
+            style={{ flex: 1, width: '100%', height: '100%', border: 'none', background: '#ffffff' }}
+            title={`Workspace ${activeView} v7`}
+          />
+          {crossResult && (
+            <aside className="right-panel">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h3 style={{ margin: 0 }}>One-Way Public Reference Hits</h3>
+                <button className="btn" onClick={() => setCrossResult(null)}>✕</button>
+              </div>
+              <div style={{ fontSize: 11.5, color: '#6b7378' }}>
+                Source: <b>{crossResult.source_label}</b> ({crossResult.n_input} genes · {crossResult.query_ms}ms)
+              </div>
+              <div className="card">
+                <h4>GOLDEN-GNN Human PAGs ({crossResult.pags.length})</h4>
+                {crossResult.pags.slice(0, 10).map((p: any) => (
+                  <div key={p.pag_id} className="hit-card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                      <span><b>{p.pag_id}</b> · {(p.name || '').slice(0, 30)}</span>
+                      <span className="sr-pill">{p.overlap}g (J={p.jaccard})</span>
+                    </div>
+                    <div style={{ fontSize: 10, color: '#6b7378', marginTop: 2, fontFamily: 'ui-monospace, monospace' }}>
+                      {p.hit_genes_list.slice(0, 10).join(', ')}
+                    </div>
+                    <div className="btn-row" style={{ marginTop: 4 }}>
+                      {p.graphs_list[0] && (
+                        <button className="btn primary" onClick={() => {
+                          setActiveView('reference');
+                          setSelectedRefId(p.graphs_list[0]);
+                          setTimeout(() => loadRefGraph(p.pag_id), 100);
+                        }}>
+                          Open in {p.graphs_list[0].replace('085_', '')} ↗
+                        </button>
+                      )}
+                      <a className="btn pager" href={p.pager_url} target="_blank" rel="noreferrer">PAGER3 ↗</a>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </aside>
+          )}
+        </div>
+      ) : (
       <div className="workspace-body">
         <aside className="left-panel">
           {activeView === 'reference' ? (
@@ -737,6 +814,7 @@ export const App: React.FC = () => {
           )}
         </aside>
       </div>
+      )}
     </div>
   );
 };

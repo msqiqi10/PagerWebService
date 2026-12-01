@@ -2,8 +2,10 @@
 import json
 import time
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse, Response
 from ..auth import assert_workspace_access, get_current_role
 from ..db import get_db
+from ..v7_bridge import DATA_PATHS, get_v7_app_html
 
 router = APIRouter(prefix="/api/workspaces", tags=["Private Single-Cell Workspaces"])
 
@@ -139,3 +141,23 @@ def get_workspace_term_detail(
     d["stats"] = json.loads(d.pop("stats_json") or "{}")
     d["query_ms"] = round((time.perf_counter() - t0) * 1000, 1)
     return d
+
+
+@router.get("/{workspace_id}/v7-app", response_class=HTMLResponse)
+def get_workspace_v7_app(workspace_id: str, role: str = Query(default="yue_admin")):
+    """Serve the 100%-parity v7 Explorer UI, strictly role-checked."""
+    assert_workspace_access(workspace_id, role)
+    html_out = get_v7_app_html(workspace_id)
+    if html_out is None:
+        raise HTTPException(status_code=404, detail="v7 template not available for workspace")
+    return HTMLResponse(content=html_out)
+
+
+@router.get("/{workspace_id}/v7-data")
+def get_workspace_v7_data(workspace_id: str, role: str = Depends(get_current_role)):
+    """Serve the full v7 JSON data payload (gzipped by FastAPI GZipMiddleware), strictly role-checked."""
+    assert_workspace_access(workspace_id, role)
+    p = DATA_PATHS.get(workspace_id)
+    if not p or not p.exists():
+        raise HTTPException(status_code=404, detail="v7 data file not found")
+    return Response(content=p.read_bytes(), media_type="application/json")
