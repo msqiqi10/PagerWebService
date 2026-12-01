@@ -70,15 +70,27 @@ export const App: React.FC = () => {
   const [searchQ, setSearchQ] = useState<string>('');
   const [searchRes, setSearchRes] = useState<any>(null);
 
-  // 1. Load overview whenever role changes (demonstrates strict workspace isolation!)
+  // 1. Load overview whenever role changes & auto-land each collaborator on their own Domain!
   useEffect(() => {
     (async () => {
       const { data } = await apiFetch<any>('/api/overview', role);
       setRoles(data.available_roles);
       setRefGraphs(data.ref_graphs);
       setWorkspaces(data.workspaces);
-      // If current workspace is no longer allowed under new role, fall back cleanly to Public Reference!
-      if (activeView !== 'reference' && !data.workspaces.some((w: WorkspaceMeta) => w.workspace_id === activeView)) {
+
+      // Auto-select role-appropriate default RummaGEO cluster & land directly on collaborator's own workspace
+      if (role === 'armin_brain') {
+        setSelectedRefId('085_GNN_L3_BETA_L2'); // A3: Human iPSC-Derived Neural & Glial Models
+        setActiveView('amin_brain');
+        setInspectorMode('empty');
+      } else if (role === 'rob_inkt') {
+        setSelectedRefId('pubmedbert_gnn_085_L9'); // A9: T Cell & NK Cell Immune Stimulation
+        setActiveView('inkt');
+        setInspectorMode('empty');
+      } else if (role === 'public_guest') {
+        setActiveView('reference');
+        setInspectorMode('empty');
+      } else if (activeView !== 'reference' && !data.workspaces.some((w: WorkspaceMeta) => w.workspace_id === activeView)) {
         setActiveView('reference');
         setInspectorMode('empty');
       }
