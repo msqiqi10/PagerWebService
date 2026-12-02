@@ -109,10 +109,10 @@ jobs:
             --comment "GitHub Actions CD deploy (${GITHUB_SHA::7})" \
             --parameters 'commands=[
               "set -eu",
-              "git config --global --add safe.directory /opt/pager/PagerWebService || true",
+              "export HOME=/root",
               "cd /opt/pager/PagerWebService",
-              "git fetch origin main",
-              "git reset --hard origin/main",
+              "git -c safe.directory=/opt/pager/PagerWebService fetch origin main",
+              "git -c safe.directory=/opt/pager/PagerWebService reset --hard origin/main",
               "docker compose up --build -d",
               "for i in $(seq 1 25); do if curl -sf http://127.0.0.1:8000/api/health; then echo \"\"; exit 0; fi; sleep 3; done",
               "echo \"Local health check failed\" >&2; docker compose logs --tail=60 app; exit 1"
