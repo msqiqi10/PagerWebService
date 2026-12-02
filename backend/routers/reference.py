@@ -133,6 +133,81 @@ def expand_reference_node(graph_id: str, pag_id: str, cap: int = Query(default=3
     return {"edges": [dict(r) for r in rows], "query_ms": round((time.perf_counter() - t0) * 1000, 1)}
 
 
+@router.get("/pags")
+def list_pags(
+    q: str = Query(default=""),
+    direction: str = Query(default="all"),
+    graph_id: str = Query(default=""),
+    min_size: int = Query(default=0, ge=0),
+    max_size: int = Query(default=0, ge=0),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    """Paginated & filterable catalog of Public Reference PAGs for Browse & Advanced Search."""
+    t0 = time.perf_counter()
+    conn = get_db()
+    where = ["1=1"]
+    params: list = []
+
+    q_clean = q.strip()
+    if q_clean:
+        q_like = f"%{q_clean}%"
+        q_up = q_clean.upper()
+        where.append(
+            "(p.pag_id LIKE ? OR p.name LIKE ? OR p.gse_ids LIKE ? OR p.geo_title LIKE ? "
+            "OR EXISTS (SELECT 1 FROM ref_pag_gene pg WHERE pg.pag_id = p.pag_id AND pg.gene_upper = ?))"
+        )
+        params.extend([q_like, q_like, q_like, q_like, q_up])
+
+    if direction and direction != "all":
+        where.append("p.corrected_direction = ?")
+        params.append(direction)
+
+    if graph_id:
+        where.append(
+            "EXISTS (SELECT 1 FROM ref_superpag_member gm WHERE gm.pag_id = p.pag_id AND gm.graph_id = ?)"
+        )
+        params.append(graph_id)
+
+    if min_size > 0:
+        where.append("p.gs_size >= ?")
+        params.append(min_size)
+
+    if max_size > 0:
+        where.append("p.gs_size <= ?")
+        params.append(max_size)
+
+    where_sql = " AND ".join(where)
+    total = conn.execute(f"SELECT COUNT(*) FROM ref_pag p WHERE {where_sql}", params).fetchone()[0]
+    rows = conn.execute(
+        f"""SELECT p.pag_id, p.source, p.name, p.gse_ids, p.species, p.pager_direction,
+                   p.corrected_direction, p.gs_size, p.pubmed_id, p.geo_title,
+                   GROUP_CONCAT(DISTINCT m.graph_id) AS graphs
+            FROM ref_pag p
+            LEFT JOIN ref_superpag_member m ON m.pag_id = p.pag_id
+            WHERE {where_sql}
+            GROUP BY p.pag_id
+            ORDER BY (COUNT(m.graph_id) > 0) DESC, p.gs_size DESC, p.pag_id ASC
+            LIMIT ? OFFSET ?""",
+        (*params, limit, offset),
+    ).fetchall()
+
+    items = []
+    for r in rows:
+        d = dict(r)
+        d["graphs_list"] = [g for g in (d.pop("graphs") or "").split(",") if g]
+        d["pager_url"] = f"https://discovery.informatics.uab.edu/PAGER/index.php/geneset/view/{urllib.parse.quote(d['pag_id'])}"
+        items.append(d)
+
+    return {
+        "total": total,
+        "items": items,
+        "limit": limit,
+        "offset": offset,
+        "query_ms": round((time.perf_counter() - t0) * 1000, 1),
+    }
+
+
 @router.get("/pags/{pag_id}")
 def get_pag_detail(pag_id: str):
     t0 = time.perf_counter()

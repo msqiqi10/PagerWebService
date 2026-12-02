@@ -1,7 +1,23 @@
+export type PortalPage =
+  | 'home'
+  | 'explorer'
+  | 'analyze'
+  | 'browse'
+  | 'download'
+  | 'contribute'
+  | 'faq'
+  | 'about';
+
 export interface RoleInfo {
   id: string;
   label: string;
   is_admin: boolean;
+}
+
+export interface OverviewStats {
+  db_size_mb: number;
+  pag_count: number;
+  ref_edge_count: number;
 }
 
 export interface RefGraphMeta {
@@ -33,7 +49,32 @@ export interface WorkspaceMeta {
     groupings: Record<string, { label: string; names: Record<string, string>; col: Record<string, string> }>;
     net_layers: string[];
     default_grouping: string;
+    status?: string;
   };
+}
+
+export interface PagCatalogItem {
+  pag_id: string;
+  source: string;
+  name: string;
+  gse_ids: string;
+  species: string;
+  pager_direction: string;
+  corrected_direction: string;
+  gs_size: number;
+  pubmed_id: string;
+  geo_title: string;
+  graphs_list: string[];
+  pager_url: string;
+}
+
+export interface BrowseInitialFilter {
+  q?: string;
+  direction?: string;
+  graphId?: string;
+  minSize?: number;
+  maxSize?: number;
+  tab?: 'graphs' | 'pags';
 }
 
 export async function apiFetch<T>(path: string, role: string, init?: RequestInit): Promise<{ data: T; ms: number; kb: number }> {
