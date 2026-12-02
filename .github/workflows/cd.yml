@@ -1,18 +1,31 @@
-name: CD (Release Container Image)
+name: CD (EC2 Deploy & Container Release)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      deploy_ec2:
+        description: "Deploy to AWS EC2 (pager-kg-platform) via AWS SSM"
+        type: boolean
+        default: true
+      publish_ghcr:
+        description: "Build & push container image to GHCR"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   packages: write
+  id-token: write
 
 jobs:
   publish-ghcr:
     name: Build & Push Image to GHCR
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_ghcr)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,3 +58,114 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy-ec2:
+    name: Deploy to AWS EC2 via SSM (No Port 22)
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.deploy_ec2)
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID || 'i-010a79bfccf6cef7f' }}
+      PUBLIC_HEALTH_URL: ${{ vars.PUBLIC_HEALTH_URL || 'https://18-227-46-70.nip.io/api/health' }}
+    steps:
+      - name: Check AWS credentials configured
+        id: creds
+        env:
+          HAS_OIDC: ${{ secrets.AWS_ROLE_TO_ASSUME != '' }}
+          HAS_KEYS: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+        run: |
+          if [ "$HAS_OIDC" = "true" ]; then
+            echo "mode=oidc" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_KEYS" = "true" ]; then
+            echo "mode=keys" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            echo "::warning::AWS credentials not configured in GitHub Secrets (set AWS_ROLE_TO_ASSUME or AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY). Skipping EC2 deploy."
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.creds.outputs.mode == 'oidc'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure AWS credentials (IAM Access Key)
+        if: steps.creds.outputs.mode == 'keys'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Trigger EC2 redeploy via AWS SSM
+        if: steps.creds.outputs.mode != 'none'
+        id: ssm
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --region "$AWS_REGION" \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "GitHub Actions CD deploy (${GITHUB_SHA::7})" \
+            --parameters 'commands=[
+              "set -euo pipefail",
+              "cd /opt/pager/PagerWebService",
+              "git fetch origin main",
+              "git reset --hard origin/main",
+              "docker compose up --build -d",
+              "for i in $(seq 1 20); do if curl -sf http://127.0.0.1:8000/api/health; then echo \"\"; exit 0; fi; sleep 3; done",
+              "echo \"Local health check failed\" >&2; docker compose logs --tail=60 app; exit 1"
+            ]' \
+            --query "Command.CommandId" \
+            --output text)
+          echo "SSM Command ID: $CMD_ID"
+          echo "command_id=$CMD_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for SSM deploy completion
+        if: steps.creds.outputs.mode != 'none'
+        run: |
+          CMD_ID="${{ steps.ssm.outputs.command_id }}"
+          for i in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation \
+              --region "$AWS_REGION" \
+              --command-id "$CMD_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query "Status" \
+              --output text 2>/dev/null || echo "Pending")
+            echo "Poll $i: status=$STATUS"
+            if [ "$STATUS" = "Success" ]; then
+              aws ssm get-command-invocation \
+                --region "$AWS_REGION" \
+                --command-id "$CMD_ID" \
+                --instance-id "$EC2_INSTANCE_ID" \
+                --query "StandardOutputContent" \
+                --output text
+              exit 0
+            elif [ "$STATUS" = "Failed" ] || [ "$STATUS" = "Cancelled" ] || [ "$STATUS" = "TimedOut" ]; then
+              echo "=== STDOUT ==="
+              aws ssm get-command-invocation \
+                --region "$AWS_REGION" \
+                --command-id "$CMD_ID" \
+                --instance-id "$EC2_INSTANCE_ID" \
+                --query "StandardOutputContent" \
+                --output text || true
+              echo "=== STDERR ==="
+              aws ssm get-command-invocation \
+                --region "$AWS_REGION" \
+                --command-id "$CMD_ID" \
+                --instance-id "$EC2_INSTANCE_ID" \
+                --query "StandardErrorContent" \
+                --output text || true
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for SSM command $CMD_ID" >&2
+          exit 1
+
+      - name: Verify Public HTTPS Health Endpoint
+        if: steps.creds.outputs.mode != 'none'
+        run: |
+          echo "Checking $PUBLIC_HEALTH_URL ..."
+          curl -fsSL "$PUBLIC_HEALTH_URL"
+          echo ""

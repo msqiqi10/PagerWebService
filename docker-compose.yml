@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "${APP_BIND_HOST:-127.0.0.1}:8000:8000"
     environment:
       - PAGER_DB_PATH=/app/data/pager_kg.db
     volumes:

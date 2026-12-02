@@ -162,3 +162,23 @@ def test_layout_persistence(client):
     assert get.status_code == 200
     assert get.json()["found"] is True
     assert get.json()["positions"]["GEX040637"]["x"] == 10.5
+
+
+def test_list_pags_catalog(client):
+    res = client.get("/api/ref/pags?limit=10&offset=0")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == 2
+    assert len(body["items"]) == 2
+    assert "pager_url" in body["items"][0]
+
+    # Filter by gene symbol
+    by_gene = client.get("/api/ref/pags?q=TP53").json()
+    assert by_gene["total"] == 1
+    assert by_gene["items"][0]["pag_id"] == "GEX047028"
+
+    # Filter by direction
+    by_dir = client.get("/api/ref/pags?direction=higher_in_A").json()
+    assert by_dir["total"] == 1
+    assert by_dir["items"][0]["pag_id"] == "GEX040637"
+
