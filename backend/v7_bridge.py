@@ -1,23 +1,35 @@
 """Role-gated v7 Explorer renderer for Private Workspaces (100% presentation & feature parity).
 
-Serves the exact AMIN Brain v7 and iNKT v7 templates with:
-1. Strict FastAPI role enforcement (403 across private workspaces)
-2. Async gzipped data loading from /api/workspaces/{ws_id}/v7-data
-3. Non-invasive One-Way Reference Lookup bar in #side (Private Workspace -> Public Reference only)
+Cloud-portable: checks PAGER_V7_DIR (default /app/data/v7 in Docker) first,
+then falls back to local development paths on macOS.
 """
+import os
 import re
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+V7_DIR = Path(os.environ.get("PAGER_V7_DIR", str(ROOT / "data" / "v7")))
 Z_ROOT = Path("/Users/zeruzhang/Documents/zhou2_latest_20260929")
-BRAIN_V7_TPL = Z_ROOT / "bio3/armin_brain/2026-11-27_explorer_v7/code/template_v7.html"
-BRAIN_V7_DATA = Z_ROOT / "bio3/armin_brain/2026-11-27_explorer_v7/cache/data_v3.json"
-INKT_V7_TPL = Z_ROOT / "bio3/iNKT_by_date/2026-11-30/explorer_v7/code/template_v7.html"
-INKT_V5_TPL = Z_ROOT / "bio3/iNKT_by_date/2026-11-04/explorer_v5/code/template_v5.html"
-INKT_V7_DATA = Z_ROOT / "bio3/iNKT_by_date/2026-11-30/explorer_v7/cache/data_v6.json"
+
+
+def _resolve(rel_v7: str, fallback_rel: str) -> Path:
+    p = V7_DIR / rel_v7
+    if p.exists():
+        return p
+    return Z_ROOT / fallback_rel
+
+
+def get_data_path(workspace_id: str) -> Path | None:
+    if workspace_id == "amin_brain":
+        return _resolve("brain_data_v3.json", "bio3/armin_brain/2026-11-27_explorer_v7/cache/data_v3.json")
+    if workspace_id == "inkt":
+        return _resolve("inkt_data_v6.json", "bio3/iNKT_by_date/2026-11-30/explorer_v7/cache/data_v6.json")
+    return None
+
 
 DATA_PATHS = {
-    "amin_brain": BRAIN_V7_DATA,
-    "inkt": INKT_V7_DATA,
+    "amin_brain": get_data_path("amin_brain"),
+    "inkt": get_data_path("inkt"),
 }
 
 _HTML_CACHE: dict[str, str] = {}
@@ -49,7 +61,6 @@ def _wrap_async_v7(html_text: str, workspace_id: str, title_label: str) -> str:
   }}
 {patched_body}
 
-  // Listen for role-scoped search jumps from React shell -> native v7 hlApply
   const _gnUpper = new Map();
   if (Array.isArray(__FETCHED_DATA__.GN)) {{
     __FETCHED_DATA__.GN.forEach((g, idx) => _gnUpper.set(String(g).toUpperCase(), idx));
@@ -78,7 +89,6 @@ def _wrap_async_v7(html_text: str, workspace_id: str, title_label: str) -> str:
     }}
   }});
 
-  // Non-invasive One-Way Reference Lookup bar inside v7 #side panel (Private WS -> Public Reference ONLY)
   const _side = document.getElementById('side');
   if (_side) {{
     let _busy = false;
@@ -116,15 +126,17 @@ def get_v7_app_html(workspace_id: str) -> str | None:
     if workspace_id in _HTML_CACHE:
         return _HTML_CACHE[workspace_id]
 
-    if workspace_id == "amin_brain":
-        tpl = BRAIN_V7_TPL.read_text(encoding="utf-8")
-        html_out = _wrap_async_v7(tpl, "amin_brain", "AMIN Brain v7")
+    brain_tpl_path = _resolve("brain_template_v7.html", "bio3/armin_brain/2026-11-27_explorer_v7/code/template_v7.html")
+    if workspace_id == "amin_brain" and brain_tpl_path.exists():
+        html_out = _wrap_async_v7(brain_tpl_path.read_text(encoding="utf-8"), "amin_brain", "AMIN Brain v7")
         _HTML_CACHE[workspace_id] = html_out
         return html_out
 
-    if workspace_id == "inkt":
-        brain = BRAIN_V7_TPL.read_text(encoding="utf-8")
-        v5 = INKT_V5_TPL.read_text(encoding="utf-8")
+    inkt_tpl_path = _resolve("inkt_template_v7.html", "bio3/iNKT_by_date/2026-11-30/explorer_v7/code/template_v7.html")
+    inkt_v5_path = _resolve("inkt_template_v5.html", "bio3/iNKT_by_date/2026-11-04/explorer_v5/code/template_v5.html")
+    if workspace_id == "inkt" and inkt_tpl_path.exists() and brain_tpl_path.exists() and inkt_v5_path.exists():
+        brain = brain_tpl_path.read_text(encoding="utf-8")
+        v5 = inkt_v5_path.read_text(encoding="utf-8")
         css = re.search(r"<style>\n(.*?)</style>", brain, re.S).group(1)
         key = [l for l in v5.split("\n") if l.startswith('<div id="key">')][0]
         extra = (
@@ -142,7 +154,7 @@ def get_v7_app_html(workspace_id: str) -> str | None:
 (function(){const k=$('key'),b=$('keyBtn');let off=false;try{off=localStorage.getItem('inktKeyOff')=='1';}catch(e){}
 const ap=()=>{k.classList.toggle('off',off);b.textContent=off?'show key':'hide key';if(window.net)try{net.redraw();}catch(e){}};
 b.onclick=()=>{off=!off;try{localStorage.setItem('inktKeyOff',off?'1':'0');}catch(e){}ap();};ap();})();"""
-        tpl = INKT_V7_TPL.read_text(encoding="utf-8")
+        tpl = inkt_tpl_path.read_text(encoding="utf-8")
         assembled = tpl.replace("__CSS__", css).replace("__KEYHTML__", key).replace("__KEYJS__", keyjs)
         html_out = _wrap_async_v7(assembled, "inkt", "iNKT v7")
         _HTML_CACHE[workspace_id] = html_out

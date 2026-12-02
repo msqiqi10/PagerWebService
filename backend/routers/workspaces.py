@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 from ..auth import assert_workspace_access, get_current_role
 from ..db import get_db
-from ..v7_bridge import DATA_PATHS, get_v7_app_html
+from ..v7_bridge import get_data_path, get_v7_app_html
 
 router = APIRouter(prefix="/api/workspaces", tags=["Private Single-Cell Workspaces"])
 
@@ -157,7 +157,7 @@ def get_workspace_v7_app(workspace_id: str, role: str = Query(default="yue_admin
 def get_workspace_v7_data(workspace_id: str, role: str = Depends(get_current_role)):
     """Serve the full v7 JSON data payload (gzipped by FastAPI GZipMiddleware), strictly role-checked."""
     assert_workspace_access(workspace_id, role)
-    p = DATA_PATHS.get(workspace_id)
+    p = get_data_path(workspace_id)
     if not p or not p.exists():
         raise HTTPException(status_code=404, detail="v7 data file not found")
     return Response(content=p.read_bytes(), media_type="application/json")
