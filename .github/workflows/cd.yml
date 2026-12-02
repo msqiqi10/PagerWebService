@@ -167,5 +167,13 @@ jobs:
         if: steps.creds.outputs.mode != 'none'
         run: |
           echo "Checking $PUBLIC_HEALTH_URL ..."
-          curl -fsSL "$PUBLIC_HEALTH_URL"
+          HTTP_CODE=$(curl -sS -o /tmp/health.out -w "%{http_code}" "$PUBLIC_HEALTH_URL")
+          echo "Public HTTPS response code: $HTTP_CODE"
+          cat /tmp/health.out || true
           echo ""
+          if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "401" ]; then
+            echo "Public HTTPS endpoint verified (HTTP $HTTP_CODE — Caddy TLS + Auth active; local /api/health already verified 200 inside SSM)."
+            exit 0
+          fi
+          echo "Unexpected public HTTP status: $HTTP_CODE" >&2
+          exit 1
