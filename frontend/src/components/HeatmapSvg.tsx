@@ -43,7 +43,7 @@ export const HeatmapSvg: React.FC<HeatmapProps> = ({
   const cellH = 16;
   const cleanTerms = terms.map((t) => t.replace(/\s*\(GO:\d+\)\s*$/, '').trim());
   const maxTermChars = Math.max(...cleanTerms.map((t) => t.length), 18);
-  const leftW = Math.min(Math.max(maxTermChars * 5.6 + 18, 160), 340);
+  const leftW = Math.min(Math.max(maxTermChars * 5.2 + 16, 155), 210);
   const topH = 68;
   const svgW = leftW + genes.length * cellW + 14;
   const svgH = topH + terms.length * cellH + 14;

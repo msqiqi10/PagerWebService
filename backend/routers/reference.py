@@ -275,10 +275,10 @@ def get_edge_gene_evidence(
                 return "up"
             if d in ("dn", "down", "down-regulated", "downregulated"):
                 return "down"
-            nm = (pag_row["name"] or "").lower()
-            if "-up" in nm or " up" in nm:
+            nm = (pag_row["name"] or "").strip().lower()
+            if nm.endswith(" up") or nm.endswith("-up") or " up " in nm or "-up-" in nm:
                 return "up"
-            if "-dn" in nm or "-down" in nm or " down" in nm:
+            if nm.endswith(" dn") or nm.endswith("-dn") or nm.endswith(" down") or nm.endswith("-down") or " dn " in nm or " down " in nm:
                 return "down"
             return "unknown"
 
