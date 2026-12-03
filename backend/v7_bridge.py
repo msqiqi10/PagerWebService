@@ -156,6 +156,40 @@ const ap=()=>{k.classList.toggle('off',off);b.textContent=off?'show key':'hide k
 b.onclick=()=>{off=!off;try{localStorage.setItem('inktKeyOff',off?'1':'0');}catch(e){}ap();};ap();})();"""
         tpl = inkt_tpl_path.read_text(encoding="utf-8")
         assembled = tpl.replace("__CSS__", css).replace("__KEYHTML__", key).replace("__KEYJS__", keyjs)
+        assembled = assembled.replace("iNKT Super-PAG Explorer v7", "iNKT Super-PAG Explorer v8")
+        # Enhance iNKT v8 term sidebar: show actual enriched DEG hit genes (not only curated key genes)
+        # and explain hollow non-significant anchors (e.g. KEGG Th17 diff) with their individual DEGs.
+        old_refresh = "function refreshPanel(){if(!CUR)return;if(CUR[0]=='e')panelEdge(CUR[1]);else if(CUR[0]=='g')panelGene(CUR[1]);}"
+        new_refresh = "function refreshPanel(){if(!CUR)return;if(CUR[0]=='e')panelEdge(CUR[1]);else if(CUR[0]=='g')panelGene(CUR[1]);else if(CUR[0]=='t')panelTerm(CUR[1]);}"
+        if old_refresh in assembled:
+            assembled = assembled.replace(old_refresh, new_refresh, 1)
+
+        old_panel_term_hdr = "function panelTerm(i){CUR=null;const n=N[i];const {out,inn}=edgesOf(i);"
+        new_panel_term_hdr = (
+            "function panelTerm(i){CUR=['t',i];const n=N[i];const {out,inn}=edgesOf(i);"
+            "const _cmpSel=S.cmp=='all'?'any20':S.cmp;"
+            "const _hits=[...hitSet(n)].sort((a,b)=>D.GN[a].localeCompare(D.GN[b]));"
+            "const _allDegs=n.genes.filter(g=>gcode(g,_cmpSel)!==0).sort((a,b)=>D.GN[a].localeCompare(D.GN[b]));"
+            "const _degLabel=n.cls=='none'"
+            "?`Individual DEGs in term (${_allDegs.length})<br><span class=\"mut\">(ORA q&gt;0.05 in all 20 comparisons)</span>`"
+            ":`Enriched DEG hits (${_hits.length}${_allDegs.length>_hits.length?' / '+_allDegs.length+' DEGs':''})<br><span class=\"mut\">(${S.cmp=='all'?'across sig. comparisons':esc(ulab(+S.cmp))})</span>`;"
+            "const _degList=n.cls=='none'?_allDegs:(_hits.length?_hits:_allDegs);"
+            "const _degHtml=_degList.length"
+            "?`<div class=\"scroll\" style=\"max-height:130px\">${_degList.map(g=>chip(g)).join('')}</div>`"
+            ":'<span class=\"mut\">no DEGs in the selected comparison</span>';"
+        )
+        if old_panel_term_hdr in assembled:
+            assembled = assembled.replace(old_panel_term_hdr, new_panel_term_hdr, 1)
+
+        old_kg_row = "<tr><td>Key genes in this term</td><td>${kgs.length?kgs.map(g=>`<span class=\"mut\">${D.KG[D.GN[g]].c}:</span>`+chip(g)).join(' '):'<span class=\"mut\">none of the listed key genes</span>'}</td></tr>"
+        new_kg_row = (
+            "<tr><td>${_degLabel}</td><td>${_degHtml}</td></tr>"
+            "<tr><td>Curated key genes<br><span class=\"mut\">(MAPK/IL-17/AP-1 subset)</span></td>"
+            "<td>${kgs.length?kgs.map(g=>`<span class=\"mut\">${D.KG[D.GN[g]].c}:</span>`+chip(g)).join(' '):'<span class=\"mut\">none in curated MAPK/IL-17/AP-1 subset (see Enriched DEG hits above)</span>'}</td></tr>"
+        )
+        if old_kg_row in assembled:
+            assembled = assembled.replace(old_kg_row, new_kg_row, 1)
+
         html_out = _wrap_async_v7(assembled, "inkt", "iNKT v7")
         _HTML_CACHE[workspace_id] = html_out
         return html_out

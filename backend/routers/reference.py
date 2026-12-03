@@ -267,24 +267,80 @@ def get_edge_gene_evidence(
             for r in conn.execute(f"SELECT go_id, genes_json FROM ref_go_term WHERE go_id IN ({ph})", go_ids).fetchall():
                 go_map[r["go_id"]] = set(json.loads(r["genes_json"]))
 
-        gfreq = {}
+        def _norm_dir(pag_row) -> str:
+            if not pag_row:
+                return "unknown"
+            d = (pag_row["corrected_direction"] or "").strip().lower()
+            if d in ("up", "up-regulated", "upregulated"):
+                return "up"
+            if d in ("dn", "down", "down-regulated", "downregulated"):
+                return "down"
+            nm = (pag_row["name"] or "").lower()
+            if "-up" in nm or " up" in nm:
+                return "up"
+            if "-dn" in nm or "-down" in nm or " down" in nm:
+                return "down"
+            return "unknown"
+
+        dir_a = _norm_dir(pag_a)
+        dir_b = _norm_dir(pag_b)
+
+        gterm_cnt: dict[str, int] = {}
         for pv, gid, lbl in sel:
             gset = go_map.get(gid, set())
             in_a, in_b, both = sorted(ga & gset), sorted(gb & gset), sorted(ga & gb & gset)
             for g in set(in_a) | set(in_b):
-                gfreq[g] = gfreq.get(g, 0) + (2 if (g in ga and g in gb) else 1)
+                gterm_cnt[g] = gterm_cnt.get(g, 0) + 1
+            amigo_url = f"https://amigo.geneontology.org/amigo/term/{urllib.parse.quote(gid)}" if gid.startswith("GO:") else ""
             breakdown.append({
                 "go_id": gid, "label": lbl, "conj_adjp": pv,
+                "amigo_url": amigo_url,
                 "leading_both": both,
                 "in_a_only": [g for g in in_a if g not in gb],
                 "in_b_only": [g for g in in_b if g not in ga],
             })
-        ranked = sorted(gfreq.keys(), key=lambda g: (-(1 if (g in ga and g in gb) else 0), -gfreq[g], g))[:max_genes]
-        matrix = [
-            [3 if g in set(b["leading_both"]) else (1 if g in set(b["in_a_only"]) else (2 if g in set(b["in_b_only"]) else 0)) for g in ranked]
-            for b in breakdown
-        ]
-        heatmap = {"terms": [b["label"] for b in breakdown], "genes": ranked, "matrix": matrix}
+        # Sort genes by how many GO terms share them (descending), then in-both-studies, then name
+        ranked = sorted(
+            gterm_cnt.keys(),
+            key=lambda g: (-gterm_cnt[g], -(1 if (g in ga and g in gb) else 0), g),
+        )[:max_genes]
+
+        # Matrix encoding:
+        #  -1 = gene NOT annotated in this GO term (render blank / NA)
+        #   0 = gene annotated in this GO term, not DE in Study A or Study B
+        #   1 = annotated & in Study A only
+        #   2 = annotated & in Study B only
+        #   3 = annotated & in BOTH Study A and Study B
+        matrix = []
+        for b in breakdown:
+            gset = go_map.get(b["go_id"], set())
+            both_s = set(b["leading_both"])
+            a_only_s = set(b["in_a_only"])
+            b_only_s = set(b["in_b_only"])
+            row_vals = []
+            for g in ranked:
+                if g in both_s:
+                    row_vals.append(3)
+                elif g in a_only_s:
+                    row_vals.append(1)
+                elif g in b_only_s:
+                    row_vals.append(2)
+                elif gset and g not in gset:
+                    row_vals.append(-1)
+                else:
+                    row_vals.append(0)
+            matrix.append(row_vals)
+
+        heatmap = {
+            "terms": [b["label"] for b in breakdown],
+            "go_ids": [b["go_id"] for b in breakdown],
+            "pvals": [b["conj_adjp"] for b in breakdown],
+            "genes": ranked,
+            "gene_term_counts": [gterm_cnt[g] for g in ranked],
+            "dir_a": dir_a,
+            "dir_b": dir_b,
+            "matrix": matrix,
+        }
 
     return {
         "edge": {k: e[k] for k in ("edge_id", "graph_id", "source_pag", "target_pag", "edge_type", "go_count", "best_go_term", "weight", "overlap_count", "similarity", "shared_pmids")},

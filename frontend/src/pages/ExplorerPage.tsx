@@ -712,7 +712,12 @@ export const ExplorerPage: React.FC<Props> = ({
                     <h4>Gene × GO-BP Heatmap ({inspectorData.heatmap.terms.length} × {inspectorData.heatmap.genes.length})</h4>
                     <HeatmapSvg
                       terms={inspectorData.heatmap.terms}
+                      goIds={inspectorData.heatmap.go_ids}
+                      pvals={inspectorData.heatmap.pvals}
                       genes={inspectorData.heatmap.genes}
+                      geneTermCounts={inspectorData.heatmap.gene_term_counts}
+                      dirA={inspectorData.heatmap.dir_a}
+                      dirB={inspectorData.heatmap.dir_b}
                       matrix={inspectorData.heatmap.matrix}
                       srcLabel={inspectorData.edge.source_pag}
                       tgtLabel={inspectorData.edge.target_pag}
@@ -725,7 +730,14 @@ export const ExplorerPage: React.FC<Props> = ({
                     <h4>Shared GO-BP Leading Genes (A ∩ B ∩ BP)</h4>
                     {inspectorData.go_breakdown.slice(0, 10).map((b: any) => (
                       <div key={b.go_id} style={{ borderBottom: '1px solid #e2e8f0', padding: '5px 0', fontSize: 11.5 }}>
-                        <b>{b.label}</b> <span style={{ color: '#047857' }}>p={Number(b.conj_adjp).toExponential(1)}</span>
+                        {b.amigo_url ? (
+                          <a href={b.amigo_url} target="_blank" rel="noreferrer" style={{ fontWeight: 700, color: '#0f5c6e' }}>
+                            {b.label} ↗
+                          </a>
+                        ) : (
+                          <b>{b.label}</b>
+                        )}{' '}
+                        <span style={{ color: '#047857' }}>p={Number(b.conj_adjp).toExponential(1)}</span>
                         <div className="chips" style={{ marginTop: 3 }}>
                           {b.leading_both.length ? b.leading_both.slice(0, 16).map((g: string) => (
                             <span key={g} className="chip lead" onClick={() => setSearchQ(g)}>{g}</span>
